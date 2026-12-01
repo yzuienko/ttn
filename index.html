@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Генератор листов А4 для отправок</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
-    /* Строгие размеры и правила печати A4 */
+    /* Строгие параметры печати A4 */
     @page {
       size: A4 portrait;
       margin: 10mm;
@@ -28,6 +29,7 @@
       overflow: hidden;
     }
 
+    /* Рабочая область: 297mm - 20mm отступов = 277mm, ровно на 12 блоков */
     .manifest-grid {
       width: 100%;
       height: 277mm;
@@ -39,7 +41,6 @@
       box-sizing: border-box;
     }
 
-    /* Каждый из 12 блоков занимает строго 1/12 рабочей высоты листа (277mm / 12) */
     .order-block {
       height: calc(277mm / 12);
       min-height: calc(277mm / 12);
@@ -51,9 +52,10 @@
       break-inside: avoid;
       page-break-inside: avoid;
       overflow: hidden;
+      background-color: #ffffff;
     }
 
-    /* Верхняя подстрока: № | Отримувач + Телефон | Місто + Відділення */
+    /* Верхняя часть блока: № | Отримувач + Телефон | Місто + Відділення */
     .order-top-row {
       flex: 1;
       display: flex;
@@ -62,8 +64,8 @@
     }
 
     .cell-num {
-      width: 9mm;
-      min-width: 9mm;
+      width: 9.5mm;
+      min-width: 9.5mm;
       border-right: 1px solid #111827;
       display: flex;
       align-items: center;
@@ -71,8 +73,9 @@
       font-weight: 700;
       font-size: 9.5pt;
       color: #111827;
-      background-color: #f9fafb;
+      background-color: #f8fafc;
       position: relative;
+      user-select: none;
     }
 
     .cell-recipient {
@@ -104,7 +107,7 @@
     }
 
     .recipient-phone {
-      font-size: 8.7pt;
+      font-size: 8.8pt;
       font-weight: 500;
       line-height: 1.18;
       color: #1f2937;
@@ -127,7 +130,7 @@
       word-break: break-word;
     }
 
-    /* Нижняя подстрока: ТТН + редактируемое поле (высота ~8.5mm) */
+    /* Нижняя строка блока: ТТН (высота 8.5mm для комфортного письма от руки или ввода) */
     .order-ttn-row {
       height: 8.5mm;
       min-height: 8.5mm;
@@ -173,7 +176,7 @@
       pointer-events: none;
     }
 
-    /* Редактирование в браузере */
+    /* Подсветка редактируемых полей в браузере */
     [contenteditable="true"]:hover {
       background-color: #fefce8;
       outline: 1px dashed #eab308;
@@ -183,7 +186,6 @@
       outline: 1.5px solid #2563eb;
     }
 
-    /* Адаптивный масштаб превью на узких экранах */
     @media screen and (max-width: 840px) {
       .sheet-scroll-wrapper {
         overflow-x: auto;
@@ -191,7 +193,7 @@
       }
     }
 
-    /* Стили исключительно для печати */
+    /* Режим печати: оставляем ТОЛЬКО чистые листы А4 */
     @media print {
       html, body {
         width: 210mm;
@@ -247,32 +249,48 @@
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen">
 
-  <!-- Панель управления (скрывается при печати) -->
+  <!-- Верхняя панель управления -->
   <header class="no-print bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
     <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
           A4
         </div>
         <div>
-          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Генератор листов для отправок</h1>
-          <p class="text-xs text-slate-500">Ровно 12 строк на лист А4 • Без заголовков • Ввод и распознавание ТТН</p>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Генератор листов А4 для отправок</h1>
+          <p class="text-xs text-slate-500">Ровно 12 строк на лист • Без заголовков • Текст, скриншоты и ввод ТТН</p>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button id="btnAddBlank" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center gap-1.5">
-          <span>+ Пустая строка</span>
+        <button id="btnToggleApi" type="button" class="px-3 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+          ⚙️ Настройки ИИ (опц.)
+        </button>
+        <button id="btnAddBlank" type="button" class="px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+          + Пустая строка
         </button>
         <button id="btnPrint" type="button" class="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition flex items-center gap-1.5">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-          <span>Печать / Сохранить в PDF (A4)</span>
+          <span>Печать / Сохранить PDF (A4)</span>
         </button>
+      </div>
+    </div>
+
+    <!-- Опциональная панель API-ключа Gemini для GitHub Pages -->
+    <div id="apiSettingsPanel" class="hidden bg-slate-50 border-t border-slate-200 px-4 py-2.5">
+      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="text-slate-600">
+          <strong>Работает сразу без ключа!</strong> Текст разбирается мгновенно, а скриншоты читаются встроенным OCR. Если хотите нейросеть для сложных фото — вставьте бесплатный ключ Google AI Studio:
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="geminiApiKeyInput" type="password" placeholder="AIzaSy..." class="px-2.5 py-1.5 border border-slate-300 rounded bg-white text-slate-800 w-56 outline-none focus:border-blue-500">
+          <button id="btnSaveApiKey" type="button" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded">Сохранить</button>
+        </div>
       </div>
     </div>
   </header>
 
-  <!-- Блок ввода данных и скриншотов (скрывается при печати) -->
+  <!-- Панель ввода текста и скриншотов -->
   <section class="no-print max-w-6xl mx-auto px-4 pt-5 pb-3">
     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -283,30 +301,30 @@
             <label for="rawTextInput" class="text-sm font-semibold text-slate-800">
               1. Вставьте текст заказов (в любом формате)
             </label>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-3">
               <button id="btnLoadSample" type="button" class="text-xs font-medium text-blue-600 hover:text-blue-800 underline">
                 Загрузить пример (21 заказ)
               </button>
               <button id="btnClearInput" type="button" class="text-xs font-medium text-slate-400 hover:text-red-600">
-                Очистить
+                Очистить поле
               </button>
             </div>
           </div>
           <textarea
             id="rawTextInput"
             rows="6"
-            placeholder="Вставьте сюда скопированные данные клиентов (ФИО, телефон, город, отделение НП, при необходимости — номер ТТН)..."
+            placeholder="Вставьте сюда данные клиентов (ФИО, телефон, город, отделение/почтомат НП, при наличии — ТТН). Каждый заказ можно разделять пустой строкой или просто вставить списком..."
             class="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none resize-y flex-1"
           ></textarea>
         </div>
 
-        <!-- Правая колонка: Скриншоты (Drag & Drop + Ctrl+V) -->
+        <!-- Правая колонка: Скриншоты -->
         <div class="lg:col-span-5 flex flex-col">
           <div class="flex items-center justify-between mb-1.5">
             <span class="text-sm font-semibold text-slate-800">
               2. Или добавьте скриншоты (<kbd class="px-1.5 py-0.5 text-xs bg-slate-100 border border-slate-300 rounded">Ctrl+V</kbd>)
             </span>
-            <span id="imageCountBadge" class="text-xs text-slate-500 hidden">0 фото</span>
+            <span id="imageCountBadge" class="text-xs font-medium text-blue-600 hidden">0 фото</span>
           </div>
 
           <div
@@ -317,51 +335,58 @@
             <svg class="w-8 h-8 text-slate-400 mb-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            <p class="text-xs font-medium text-slate-700">Нажмите, перетащите фото или нажмите <span class="text-blue-600 font-semibold">Ctrl+V</span></p>
-            <p class="text-[11px] text-slate-400 mt-0.5">Скриншоты переписок из Viber, Telegram, Instagram, Директ</p>
+            <p class="text-xs font-medium text-slate-700">Нажмите для выбора, перетащите или вставьте (<span class="text-blue-600 font-semibold">Ctrl+V</span>)</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Скриншоты из Viber, Telegram, Instagram, Директ</p>
           </div>
 
-          <!-- Превью загруженных скриншотов -->
+          <!-- Превью скриншотов -->
           <div id="imagePreviewList" class="flex flex-wrap gap-2 mt-2 empty:hidden"></div>
         </div>
       </div>
 
-      <!-- Кнопка запуска распознавания и статус -->
+      <!-- Прогресс OCR (если распознаётся скриншот) -->
+      <div id="ocrProgressWrap" class="hidden mt-3">
+        <div class="flex justify-between text-xs text-slate-600 mb-1">
+          <span id="ocrProgressLabel">Распознавание текста со скриншота...</span>
+          <span id="ocrProgressPct">0%</span>
+        </div>
+        <div class="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+          <div id="ocrProgressBar" class="bg-blue-600 h-1.5 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Кнопки действия -->
       <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           <button
-            id="btnParse"
+            id="btnParseAppend"
             type="button"
-            class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold text-sm rounded-lg shadow-sm transition flex items-center gap-2"
+            class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold text-sm rounded-lg shadow-sm transition flex items-center gap-2"
           >
-            <svg id="parseIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-            </svg>
-            <svg id="parseSpinner" class="w-4 h-4 animate-spin hidden" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-            </svg>
-            <span id="parseBtnText">Распознать и сформировать листы</span>
+            <span>⚡ Распознать и добавить</span>
           </button>
 
-          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
-            <input id="appendModeCheckbox" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
-            <span>Добавить к текущему списку</span>
-          </label>
+          <button
+            id="btnParseReplace"
+            type="button"
+            class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-400 text-white font-medium text-sm rounded-lg shadow-sm transition"
+          >
+            Заменить весь список
+          </button>
         </div>
 
         <div id="statusMessage" class="text-xs font-medium text-slate-600"></div>
       </div>
     </div>
 
-    <!-- Подсказка по редактированию -->
+    <!-- Инфо-строка над листами -->
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
       <div>
-        💡 <strong>Подсказка:</strong> Кликните на любой текст прямо в листе ниже, чтобы исправить опечатку перед печатью. Строки автоматически группируются по <strong>12 штук на лист А4</strong>.
+        💡 <strong>Редактирование:</strong> Кликните на любую ячейку или поле <strong>ТТН:</strong>, чтобы вписать накладную или исправить текст. Всё сохраняется автоматически.
       </div>
       <div class="flex items-center gap-3">
-        <span id="totalOrdersCounter" class="font-semibold text-slate-700">Всего заказов: 0</span>
-        <button id="btnClearList" type="button" class="text-red-600 hover:text-red-800 font-medium">Очистить таблицу</button>
+        <span id="totalOrdersCounter" class="font-semibold text-slate-700">Всего заказов: 0 • Листов А4: 0</span>
+        <button id="btnClearList" type="button" class="text-red-600 hover:text-red-800 font-medium">Очистить всё</button>
       </div>
     </div>
   </section>
@@ -370,12 +395,15 @@
   <main id="sheetsContainer" class="print-container max-w-6xl mx-auto px-4 pb-12 space-y-8"></main>
 
   <script>
-    // --- Состояние приложения ---
-    let orders = [];
-    let uploadedImages = []; // { id, mimeType, base64, dataUrl }
+    (function () {
+      const STORAGE_KEY = 'np_manifest_orders_v2';
+      const API_KEY_STORAGE = 'np_manifest_gemini_key';
 
-    // Пример данных пользователя (все 21 клиент)
-    const SAMPLE_ORDERS_TEXT = `Крикунова Альона
+      let orders = [];
+      let uploadedImages = []; // { id, mimeType, base64, dataUrl }
+
+      // Демо-список из 21 заказа
+      const SAMPLE_ORDERS_TEXT = `Крикунова Альона
 +380661670526
 НП Білозір'я №1 (Черкаська область) вул. Незалежності, 168а
 
@@ -393,545 +421,775 @@
 с. Верхівці Львівська область
 Вул. Шкільна 2
 
-            <span id="parseBtnText">Распознать и добавить</span>
-          </button>
+Устимович Світіслава Олександрівна
++380630755818
+Київ 25 відділення
 
-          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
-            <input id="appendModeCheckbox" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
-            <span>Добавить к текущему списку</span>
-          </label>
-        </div>
+м. Запоріжжя, 24 відділення нової пошти, Гусева Анжела, 0664179336
 
-        <div id="statusMessage" class="text-xs font-medium text-slate-600"></div>
-      </div>
-    </div>
+м. Хмельницький
+3 відділення
+Коваль Тетяна Валеріївна
+0978261544
 
-    <!-- Подсказка по редактированию -->
-    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
-      <div>
-        💡 <strong>Подсказка:</strong> Кликните на любую ячейку или поле <strong>ТТН:</strong>, чтобы вписать накладную или исправить данные. Все изменения сохраняются автоматически.
-      </div>
-      <div class="flex items-center gap-3">
-        <span id="totalOrdersCounter" class="font-semibold text-slate-700">Всего заказов: 0</span>
-        <button id="btnClearList" type="button" class="text-red-600 hover:text-red-800 font-medium">Очистить всё</button>
-      </div>
-    </div>
-  </section>
+Запоріжжя вул. Володимирська 49 Котлярова Юлія 0987891111
 
-  <!-- Контейнер с листами А4 -->
-  <main id="sheetsContainer" class="print-container max-w-6xl mx-auto px-4 pb-12 space-y-8"></main>
+Г Днепр отд нп 23 , Зубко Наталья Николаевна
+Т. 0504521853
 
-  <script>
-    const STORAGE_KEY = 'nova_poshta_dispatch_orders_v1';
+0931533336
+Лободюк Ірина Григорівна
+м.Вінниця
+НП#20
 
-    // --- Состояние приложения ---
-    let orders = [];
-    let uploadedImages = []; // { id, mimeType, base64, dataUrl }
-// ... existing code ... -->
-    // Начальные демо-данные, чтобы лист сразу отображался готовым к работе
-    const INITIAL_DEMO_ORDERS = [
-      { name: "Крикунова Альона", phone: "+380661670526", city: "с. Білозір'я (Черкаська обл.)", branch: "НП №1, вул. Незалежності, 168а", ttn: "" },
-      { name: "Потапенко Ганна Анатоліївна", phone: "0969055834", city: "м. Боярка (Київська обл.)", branch: "НП №1", ttn: "" },
-      { name: "Цюпак Ірина Ігорівна", phone: "0969740751", city: "м. Львів", branch: "Поштомат №36181 (вул. Величковського, 44)", ttn: "" },
-      { name: "Кривенко Альона", phone: "0673216759", city: "м. Вишневе (Київська обл.)", branch: "НП №3", ttn: "" },
-      { name: "Федишин Анастасія", phone: "0676018103", city: "с. Верхівці (Львівська обл.)", branch: "вул. Шкільна, 2", ttn: "" },
-      { name: "Устимович Світіслава Олександрівна", phone: "+380630755818", city: "м. Київ", branch: "Відділення №25", ttn: "" },
-      { name: "Гусева Анжела", phone: "0664179336", city: "м. Запоріжжя", branch: "Відділення НП №24", ttn: "" },
-      { name: "Коваль Тетяна Валеріївна", phone: "0978261544", city: "м. Хмельницький", branch: "Відділення №3", ttn: "" },
-      { name: "Котлярова Юлія", phone: "0987891111", city: "м. Запоріжжя", branch: "вул. Володимирська, 49", ttn: "" },
-      { name: "Зубко Наталья Николаевна", phone: "0504521853", city: "г. Днепр", branch: "Отд. НП №23", ttn: "" },
-      { name: "Лободюк Ірина Григорівна", phone: "0931533336", city: "м. Вінниця", branch: "НП №20", ttn: "" },
-      { name: "Каплун Маргарита Вячеславівна", phone: "0954530914", city: "м. Київ", branch: "Відділення №405 АБО поштомат №67561", ttn: "" },
-      { name: "Підлатюк Олександра", phone: "0953637955", city: "м. Миколаїв", branch: "Поштомат №29755", ttn: "" },
-      { name: "Куль Любов Юріівна", phone: "+380973313607", city: "с. Крихівці (Івано-Франківська обл.)", branch: "Відділення НП №2", ttn: "" },
-      { name: "Оніщук Ірина", phone: "0976455768", city: "м. Рівне", branch: "НП №15", ttn: "" },
-      { name: "Мельник Ольга", phone: "0977203681", city: "м. Вінниця", branch: "Відділення №6", ttn: "" },
-      { name: "Матвійченко Людмила Олексіївна", phone: "093 924 5798", city: "м. Миргород", branch: "НП №1", ttn: "" },
-      { name: "Андрусяк Марія Іванівна", phone: "0 (97) 021 08 26", city: "м. Косів (Івано-Франківська обл.)", branch: "Нова пошта №2", ttn: "" },
-      { name: "Волошина Анастасія Вячеславівна", phone: "0661105271", city: "м. Запоріжжя", branch: "Відділення №55", ttn: "" },
-      { name: "Узун Тетяна Миколаївна", phone: "0679499492", city: "смт Бессарабське", branch: "Відділення №1, вул. Красна, 188/2", ttn: "" },
-      { name: "Степанова Ірина", phone: "0930613991", city: "м. Львів", branch: "Поштомат №36815", ttn: "" }
-    ];
-// ... existing code ... -->
-    // Инициализация с загрузкой из localStorage
-    window.addEventListener('DOMContentLoaded', () => {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) {
-            orders = parsed.map((o) => ({ ttn: '', ...o }));
-            renderSheets();
-            return;
-          }
+Каплун Маргарита Вячеславівна
+0954530914
+М.Київ
+Відділення 405
+АБО поштомат
+67561
+
+Місто Миколаїв, поштомат 29755 , Підлатюк Олександра, тел. 0953637955
+
+Івано-Франківська область, с. Крихівці, відділення нової пошти 2 , 
+Куль Любов Юріівна
++380973313607
+
+Оніщук Ірина
+М Рівне
+0976455768
+НП 15
+
+Вінниця, 6
+Мельник Ольга
+0977203681
+
+Матвійченко Людмила Олексіївна, м.Миргород, нп1, 093 924 5798
+
+Андрусяк Марія Іванівна
+Місто Косів( І-Ф обл.)
+Нова пошта 2
+0 (97) 021 08 26
+
+Волошина Анастасія Вячеславівна,м Запоріжжя,від 55
+Т 0661105271
+
+Узун Тетяна Миколаївна
+0679499492
+Смт Бессарабське
+Відділення 1, вул. Красна 188/2
+
+Львів
+Поштомат36815
+Степанова Ірина
+0930613991`;
+
+      // Безопасная инициализация после загрузки DOM
+      document.addEventListener('DOMContentLoaded', () => {
+        try {
+          initApp();
+        } catch (err) {
+          console.error('Ошибка инициализации приложения:', err);
         }
-      } catch (e) {
-        console.warn('Не удалось прочитать localStorage', e);
+      });
+
+      function initApp() {
+        const rawTextInput = document.getElementById('rawTextInput');
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const apiSettingsPanel = document.getElementById('apiSettingsPanel');
+        const geminiApiKeyInput = document.getElementById('geminiApiKeyInput');
+
+        // Загрузка сохранённого API ключа (если пользователь его вводил)
+        const savedKey = localStorage.getItem(API_KEY_STORAGE) || '';
+        if (geminiApiKeyInput) geminiApiKeyInput.value = savedKey;
+
+        // Загрузка сохранённых заказов или инициализация примером
+        try {
+          const savedOrders = localStorage.getItem(STORAGE_KEY);
+          if (savedOrders) {
+            const parsed = JSON.parse(savedOrders);
+            if (Array.isArray(parsed)) {
+              orders = parsed.map((o) => ({ ttn: '', ...o }));
+            }
+          } else {
+            orders = parseOrdersLocally(SAMPLE_ORDERS_TEXT);
+            saveOrders();
+          }
+        } catch (e) {
+          orders = parseOrdersLocally(SAMPLE_ORDERS_TEXT);
+        }
+
+        renderSheets();
+
+        // --- Обработчики кнопок ---
+        document.getElementById('btnPrint')?.addEventListener('click', () => {
+          window.print();
+        });
+
+        document.getElementById('btnToggleApi')?.addEventListener('click', () => {
+          apiSettingsPanel?.classList.toggle('hidden');
+        });
+
+        document.getElementById('btnSaveApiKey')?.addEventListener('click', () => {
+          const val = (geminiApiKeyInput?.value || '').trim();
+          localStorage.setItem(API_KEY_STORAGE, val);
+          setStatus(val ? 'Ключ Gemini API сохранён.' : 'Ключ удалён, используется встроенный OCR.', 'success');
+          apiSettingsPanel?.classList.add('hidden');
+        });
+
+        document.getElementById('btnLoadSample')?.addEventListener('click', () => {
+          rawTextInput.value = SAMPLE_ORDERS_TEXT;
+          setStatus('Пример из 21 заказа загружен. Нажмите «Распознать и добавить» или «Заменить весь список».', 'info');
+        });
+
+        document.getElementById('btnClearInput')?.addEventListener('click', () => {
+          rawTextInput.value = '';
+          uploadedImages = [];
+          renderImagePreviews();
+          setStatus('', 'info');
+        });
+
+        document.getElementById('btnAddBlank')?.addEventListener('click', () => {
+          orders.push({
+            name: 'ПІБ отримувача',
+            phone: '+380...',
+            city: 'м. Місто',
+            branch: 'Відділення НП №...',
+            ttn: ''
+          });
+          saveOrders();
+          renderSheets();
+          setStatus('Добавлена пустая строка.', 'success');
+        });
+
+        document.getElementById('btnClearList')?.addEventListener('click', () => {
+          orders = [];
+          saveOrders();
+          renderSheets();
+          setStatus('Список очищен.', 'info');
+        });
+
+        // Кнопки распознавания
+        document.getElementById('btnParseAppend')?.addEventListener('click', () => handleProcessInput(true));
+        document.getElementById('btnParseReplace')?.addEventListener('click', () => handleProcessInput(false));
+
+        // --- Загрузка и вставка скриншотов ---
+        dropZone?.addEventListener('click', () => fileInput?.click());
+
+        fileInput?.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleFiles(e.target.files);
+            fileInput.value = '';
+          }
+        });
+
+        dropZone?.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropZone.classList.add('border-blue-500', 'bg-blue-50');
+        });
+
+        dropZone?.addEventListener('dragleave', () => {
+          dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+        });
+
+        dropZone?.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+          if (e.dataTransfer?.files?.length) {
+            handleFiles(e.dataTransfer.files);
+          }
+        });
+
+        // Глобальная вставка скриншотов через Ctrl+V
+        document.addEventListener('paste', (e) => {
+          const items = e.clipboardData?.items;
+          if (!items) return;
+          const imageFiles = [];
+          for (let i = 0; i < items.length; i++) {
+            if (items[i].type.startsWith('image/')) {
+              const file = items[i].getAsFile();
+              if (file) imageFiles.push(file);
+            }
+          }
+          if (imageFiles.length > 0) {
+            e.preventDefault();
+            handleFiles(imageFiles);
+          }
+        });
       }
-      orders = JSON.parse(JSON.stringify(INITIAL_DEMO_ORDERS));
-      saveOrders();
-      renderSheets();
-    });
 
-    function saveOrders() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-      } catch (e) {
-        console.warn('Не удалось сохранить в localStorage', e);
+      // Обработка загруженных изображений
+      function handleFiles(fileList) {
+        const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+        if (!files.length) return;
+
+        files.forEach((file) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const dataUrl = ev.target.result;
+            const base64 = dataUrl.split(',')[1];
+            uploadedImages.push({
+              id: Date.now() + Math.random(),
+              mimeType: file.type || 'image/png',
+              base64,
+              dataUrl
+            });
+            renderImagePreviews();
+            setStatus(`Добавлено скриншотов: ${uploadedImages.length}. Нажмите «Распознать и добавить».`, 'info');
+          };
+          reader.readAsDataURL(file);
+        });
       }
-    }
 
-    // Кнопки управления
-    document.getElementById('btnLoadSample').addEventListener('click', () => {
-      rawTextInput.value = SAMPLE_ORDERS_TEXT;
-      setStatus('Пример из 21 заказа вставлен в поле. Нажмите «Распознать и добавить».', 'info');
-    });
+      function renderImagePreviews() {
+        const list = document.getElementById('imagePreviewList');
+        const badge = document.getElementById('imageCountBadge');
+        if (!list || !badge) return;
 
-    document.getElementById('btnClearInput').addEventListener('click', () => {
-      rawTextInput.value = '';
-      uploadedImages = [];
-      renderImagePreviews();
-      setStatus('', 'info');
-    });
-
-    document.getElementById('btnAddBlank').addEventListener('click', () => {
-      orders.push({ name: 'ПІБ отримувача', phone: '+380...', city: 'м. Місто', branch: 'Відділення НП №...', ttn: '' });
-      saveOrders();
-      renderSheets();
-      setStatus('Добавлена пустая строка в конец списка.', 'success');
-    });
-
-    document.getElementById('btnClearList').addEventListener('click', () => {
-      orders = [];
-      saveOrders();
-      renderSheets();
-      setStatus('Все строки удалены.', 'info');
-    });
-// ... existing code ... -->
-        const parsedOrders = await parseWithGemini(text, uploadedImages);
-        if (!parsedOrders || parsedOrders.length === 0) {
-          setStatus('Не удалось найти данные получателей. Проверьте текст или качество скриншота.', 'error');
-          setLoading(false);
+        list.innerHTML = '';
+        if (uploadedImages.length === 0) {
+          badge.classList.add('hidden');
           return;
         }
 
-        const normalized = parsedOrders.map((item) => ({
-          name: item.name || '',
-          phone: item.phone || '',
-          city: item.city || '',
-          branch: item.branch || '',
-          ttn: item.ttn ? String(item.ttn).trim() : ''
-        }));
+        badge.textContent = `${uploadedImages.length} фото`;
+        badge.classList.remove('hidden');
 
-        if (appendModeCheckbox.checked) {
-          orders = [...orders, ...normalized];
-        } else {
-          orders = normalized;
+        uploadedImages.forEach((img) => {
+          const item = document.createElement('div');
+          item.className = 'relative w-16 h-16 rounded-lg overflow-hidden border border-slate-300 shadow-xs group bg-slate-100';
+          item.innerHTML = `
+            <img src="${img.dataUrl}" alt="Скриншот" class="w-full h-full object-cover">
+            <button type="button" title="Удалить фото" class="absolute top-0.5 right-0.5 w-5 h-5 bg-red-600 text-white rounded-full text-xs flex items-center justify-center opacity-90 hover:opacity-100">×</button>
+          `;
+          item.querySelector('button').addEventListener('click', (e) => {
+            e.stopPropagation();
+            uploadedImages = uploadedImages.filter((x) => x.id !== img.id);
+            renderImagePreviews();
+          });
+          list.appendChild(item);
+        });
+      }
+
+      // Главный обработчик распознавания текста и скриншотов
+      async function handleProcessInput(isAppend) {
+        const rawTextInput = document.getElementById('rawTextInput');
+        const text = (rawTextInput?.value || '').trim();
+
+        if (!text && uploadedImages.length === 0) {
+          setStatus('Сначала вставьте текст или добавьте скриншот заказа.', 'error');
+          return;
         }
 
-        saveOrders();
-        renderSheets();
-        const pagesCount = Math.ceil(orders.length / 12);
-        setStatus(`Готово! Распознано заказов: ${normalized.length}. Сформировано листов А4: ${pagesCount}.`, 'success');
-      } catch (err) {
-        console.error(err);
-        setStatus(`Ошибка при распознавании: ${err.message || 'Попробуйте ещё раз.'}`, 'error');
-      } finally {
-        setLoading(false);
+        setButtonsDisabled(true);
+        let extractedOrders = [];
+
+        try {
+          const apiKey = (localStorage.getItem(API_KEY_STORAGE) || '').trim();
+
+          // Если задан ключ Gemini API — используем его для максимальной точности
+          if (apiKey) {
+            setStatus('Распознаём через Gemini ИИ...', 'info');
+            extractedOrders = await parseWithGeminiRest(apiKey, text, uploadedImages);
+          } else {
+            // Автономный режим (работает везде без API-ключей!)
+            let combinedText = text;
+
+            if (uploadedImages.length > 0) {
+              const ocrText = await runClientOcr(uploadedImages);
+              combinedText = [combinedText, ocrText].filter(Boolean).join('\n\n');
+            }
+
+            extractedOrders = parseOrdersLocally(combinedText);
+          }
+
+          if (!extractedOrders || extractedOrders.length === 0) {
+            setStatus('Не удалось выделить заказы. Проверьте, чтобы в тексте были телефон, ФИО или город.', 'error');
+            setButtonsDisabled(false);
+            return;
+          }
+
+          if (isAppend) {
+            orders = [...orders, ...extractedOrders];
+          } else {
+            orders = extractedOrders;
+          }
+
+          saveOrders();
+          renderSheets();
+
+          const totalSheets = Math.ceil(orders.length / 12);
+          setStatus(`Готово! Добавлено заказов: ${extractedOrders.length}. Всего: ${orders.length} (${totalSheets} лист. А4).`, 'success');
+        } catch (err) {
+          console.error(err);
+          setStatus(`Ошибка: ${err.message || 'Не удалось обработать данные.'}`, 'error');
+        } finally {
+          hideOcrProgress();
+          setButtonsDisabled(false);
+        }
       }
-    });
 
-    async function parseWithGemini(rawText, images) {
-      const apiKey = "";
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      // Клиентское распознавание текста со скриншотов (Tesseract.js)
+      async function runClientOcr(images) {
+        if (!window.Tesseract) {
+          throw new Error('Модуль OCR ещё загружается, подождите 2 секунды и повторите.');
+        }
 
-      const systemPrompt = `Ты — помощник для интернет-магазина по обработке заказов для отправки Новой Почтой (Украина).
-Твоя задача: извлечь ВСЕ заказы клиентов из переданного текста и/или скриншотов переписок или накладных.
-Для каждого клиента выдели 5 полей:
-- "name": ФИО или Имя Фамилия получателя (аккуратно, с заглавных букв).
-- "phone": Номер телефона получателя (в понятном читаемом формате, сохраняя +380... или 0...).
-- "city": Населённый пункт и область (если указана), например: "м. Київ", "с. Білозір'я (Черкаська обл.)".
-- "branch": Номер отделения Новой Почты, почтомата или адрес доставки, например: "НП №1, вул. Незалежності, 168а", "Поштомат №36181", "Відділення №25". Если клиент указал оба варианта ("відділення 405 або поштомат 67561"), сохрани оба.
-- "ttn": Если в тексте или на скриншоте для этого заказа уже указан номер ТТН / экспресс-накладной Новой Почты (обычно 14 цифр, например 2045... или 5900...), извлеки его. Если ТТН нет — верни пустую строку "".
+        const wrap = document.getElementById('ocrProgressWrap');
+        const bar = document.getElementById('ocrProgressBar');
+        const pct = document.getElementById('ocrProgressPct');
+        const label = document.getElementById('ocrProgressLabel');
+        wrap?.classList.remove('hidden');
 
-Не пропускай ни одного клиента! Возвращай строго JSON-массив объектов.`;
+        let allTexts = [];
 
-      const parts = [];
-      if (rawText) {
-        parts.push({ text: `Текст с заказами клиентов:\n\n${rawText}` });
-      } else {
-        parts.push({ text: "Извлеки все данные получателей (и номера ТТН, если они есть) со скриншотов:" });
+        for (let i = 0; i < images.length; i++) {
+          if (label) label.textContent = `Чтение скриншота ${i + 1} из ${images.length}...`;
+          const result = await window.Tesseract.recognize(images[i].dataUrl, 'ukr+rus+eng', {
+            logger: (m) => {
+              if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                const p = Math.round(m.progress * 100);
+                if (bar) bar.style.width = `${p}%`;
+                if (pct) pct.textContent = `${p}%`;
+              }
+            }
+          });
+          if (result?.data?.text) {
+            allTexts.push(result.data.text);
+          }
+        }
+
+        return allTexts.join('\n\n');
       }
 
-      images.forEach((img) => {
-        parts.push({
-          inlineData: {
-            mimeType: img.mimeType,
-            data: img.base64
+      function hideOcrProgress() {
+        document.getElementById('ocrProgressWrap')?.classList.add('hidden');
+      }
+
+      // Опциональный вызов Gemini REST API (если пользователь ввёл свой ключ)
+      async function parseWithGeminiRest(apiKey, rawText, images) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const prompt = `Извлеки все заказы Новой Почты из текста и скриншотов. Верни строго JSON массив объектов с полями:
+"name" (ФИО получателя),
+"phone" (номер телефона),
+"city" (город/село и область),
+"branch" (отделение НП, почтомат или адрес),
+"ttn" (14-значный номер ТТН если есть, иначе "").`;
+
+        const parts = [{ text: prompt }];
+        if (rawText) parts.push({ text: rawText });
+        images.forEach((img) => {
+          parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+        });
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig: { responseMimeType: 'application/json' }
+          })
+        });
+
+        if (!res.ok) {
+          throw new Error(`Ошибка API (${res.status}). Проверьте ключ или очистите его для локального OCR.`);
+        }
+
+        const data = await res.json();
+        const jsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+        const parsed = JSON.parse(jsonText);
+        return Array.isArray(parsed)
+          ? parsed.map((x) => ({
+              name: x.name || '',
+              phone: x.phone || '',
+              city: x.city || '',
+              branch: x.branch || '',
+              ttn: x.ttn || ''
+            }))
+          : [];
+      }
+
+      // =========================================================================
+      // МГНОВЕННЫЙ ВСТРОЕННЫЙ ПАРСЕР ЗАКАЗОВ (УКР / РУС, БЕЗ ИНТЕРНЕТА И API)
+      // =========================================================================
+      function parseOrdersLocally(rawText) {
+        if (!rawText || !rawText.trim()) return [];
+
+        // 1. Разбиваем текст на отдельные блоки заказов по пустым строкам
+        let rawBlocks = rawText
+          .replace(/\r\n/g, '\n')
+          .split(/\n\s*\n+/)
+          .map((b) => b.trim())
+          .filter(Boolean);
+
+        // Если клиент вставил заказы сплошным списком без пустых строк — делим по появлению нового телефона
+        if (rawBlocks.length === 1) {
+          const lines = rawBlocks[0].split('\n').map((l) => l.trim()).filter(Boolean);
+          const phoneLineRegex = /(?:\+?38\s*)?0\s*\(?\d{2}\)?[\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}/;
+          let phoneCount = 0;
+          lines.forEach((l) => {
+            if (phoneLineRegex.test(l)) phoneCount++;
+          });
+
+          if (phoneCount > 1) {
+            const grouped = [];
+            let current = [];
+            let hasPhoneInCurrent = false;
+
+            for (let i = 0; i < lines.length; i++) {
+              const line = lines[i];
+              const hasPhone = phoneLineRegex.test(line);
+
+              if (hasPhone && hasPhoneInCurrent) {
+                // Если предыдущая строка была ФИО нового клиента, переносим её в новый блок
+                if (current.length > 1 && looksLikeNameOnly(current[current.length - 1])) {
+                  const carriedName = current.pop();
+                  grouped.push(current.join('\n'));
+                  current = [carriedName, line];
+                } else {
+                  grouped.push(current.join('\n'));
+                  current = [line];
+                }
+                hasPhoneInCurrent = true;
+              } else {
+                current.push(line);
+                if (hasPhone) hasPhoneInCurrent = true;
+              }
+            }
+            if (current.length) grouped.push(current.join('\n'));
+            rawBlocks = grouped;
+          }
+        }
+
+        return rawBlocks.map(parseSingleBlock).filter((o) => o.name || o.phone || o.city || o.branch);
+      }
+
+      function looksLikeNameOnly(str) {
+        const cleaned = str.replace(/[,.;:]/g, ' ').trim();
+        if (/\d/.test(cleaned)) return false;
+        if (/(?:нп|поштомат|почтомат|відділення|отделение|вул|ул\.|обл|місто|город|смт|село)/i.test(cleaned)) return false;
+        const words = cleaned.split(/\s+/);
+        return words.length >= 2 && words.length <= 4;
+      }
+
+      function parseSingleBlock(block) {
+        let work = block.replace(/\n+/g, ', ').replace(/\s+/g, ' ').trim();
+
+        // 1. Извлекаем 14-значный ТТН Новой Почты (если есть)
+        let ttn = '';
+        const ttnMatch = work.match(/(?:ттн|ен|накладна)?[:\s#-]*(\b(?:20|59)\d{12}\b)/i);
+        if (ttnMatch) {
+          ttn = ttnMatch[1];
+          work = work.replace(ttnMatch[0], ' ');
+        }
+
+        // 2. Извлекаем телефон (форматы +380..., 380..., 097..., 0 (97) 021 08 26 и т.д.)
+        let phone = '';
+        const phoneMatch = work.match(/(?:тел\.?|т\.?|телефон)?[:\s-]*((?:\+?38\s*)?0\s*\(?\d{2}\)?[\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})/i);
+        if (phoneMatch) {
+          phone = phoneMatch[1].trim();
+          work = work.replace(phoneMatch[0], ' , ');
+        }
+
+        // Разбиваем остаток на фрагменты по запятым
+        let parts = work
+          .split(',')
+          .map((p) => p.replace(/^[\s\-–:;]+|[\s\-–:;]+$/g, '').trim())
+          .filter(Boolean);
+
+        let name = '';
+        let cityParts = [];
+        let branchParts = [];
+
+        // Вспомогательные регулярки
+        const branchRegex = /(?:^|\s|\()(?:нп|н\.п\.|нова\s*пошта|новая\s*почта|відділення|від\.?|отделение|отд\.?|поштомат|почтомат|вул\.?|ул\.?|просп\.?|пр-т|бул\.?|пров\.?|пер\.?)(?:\s|$|[№#\d])/i;
+        const cityPrefixRegex = /^(?:м\.?|місто|г\.?|город|с\.?|село|смт\.?|пгт\.?)\s+[А-ЯІЇЄҐA-Zа-яіїєґa-z'’-]+/i;
+        const regionRegex = /(?:область|обл\.?)/i;
+
+        const knownCities = [
+          'київ', 'киев', 'львів', 'львов', 'дніпро', 'днепр', 'запоріжжя', 'запорожье',
+          'вінниця', 'винница', 'хмельницький', 'хмельницкий', 'миколаїв', 'николаев',
+          'рівне', 'ровно', 'миргород', 'косів', 'косов', 'вишневе', 'вишневое',
+          'боярка', 'харків', 'харьков', 'одеса', 'одесса', 'полтава', 'черкаси',
+          'черкассы', 'житомир', 'суми', 'суммы', 'чернігів', 'чернигов', 'луцьк',
+          'луцк', 'тернопіль', 'тернополь', 'ужгород', 'івано-франківськ', 'кропивницький',
+          'херсон', 'кременчук', 'біла церква', 'кривий ріг', 'маріуполь', 'нікополь'
+        ];
+
+        // Если внутри одного куска склеены город + отделение или отделение + ФИО (например "Запоріжжя вул. Володимирська 49 Котлярова Юлія")
+        const expandedParts = [];
+        parts.forEach((part) => {
+          // Проверяем, нет ли в конце фразы ФИО из 2-3 слов с заглавной буквы после цифр/адреса
+          const trailingNameMatch = part.match(/^(.*?\d+[а-яіїєґa-z\/]*)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’-]+)?)$/);
+          if (trailingNameMatch && !branchRegex.test(trailingNameMatch[2]) && !cityPrefixRegex.test(trailingNameMatch[2])) {
+            expandedParts.push(trailingNameMatch[1].trim());
+            expandedParts.push(trailingNameMatch[2].trim());
+          } else {
+            expandedParts.push(part);
           }
         });
-      });
 
-      const payload = {
-        contents: [{ role: "user", parts }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "ARRAY",
-            items: {
-              type: "OBJECT",
-              properties: {
-                name: { type: "STRING" },
-                phone: { type: "STRING" },
-                city: { type: "STRING" },
-                branch: { type: "STRING" },
-                ttn: { type: "STRING" }
-              },
-              required: ["name", "phone", "city", "branch", "ttn"]
+        expandedParts.forEach((part) => {
+          // Особый случай: "Вінниця, 6" -> "6" после города это номер отделения
+          if (/^\d{1,4}$/.test(part) && cityParts.length > 0 && branchParts.length === 0) {
+            branchParts.push(`Відділення №${part}`);
+            return;
+          }
+
+          // Особый случай: "АБО поштомат 67561"
+          if (/^або\s+/i.test(part) && branchParts.length > 0) {
+            branchParts.push(part);
+            return;
+          }
+
+          // Проверяем, содержит ли часть и город, и отделение (например "НП Білозір'я №1 (Черкаська область) вул. Незалежності, 168а" или "Київ 25 відділення")
+          const cityPlusBranch = part.match(/^((?:м\.?|місто|г\.?|город|с\.?|смт\.?)?\s*[А-ЯІЇЄҐA-Z][а-яіїєґa-z'’-]+(?:\s*\([^)]+\))?)\s+((?:нп|відділення|отд|поштомат|почтомат|вул|ул|\d+\s*відділення).*)$/i);
+          if (cityPlusBranch && !branchRegex.test(cityPlusBranch[1])) {
+            const cCandidate = cityPlusBranch[1].trim();
+            const bCandidate = cityPlusBranch[2].trim();
+            if (isCityWord(cCandidate, knownCities, cityPrefixRegex)) {
+              cityParts.push(cCandidate);
+              branchParts.push(bCandidate);
+              return;
             }
           }
-        }
-      };
-// ... existing code ... -->
-    // --- Рендеринг листов А4 (строго по 12 блоков на лист, без заголовков и шапок) ---
-    function renderSheets() {
-      sheetsContainer.innerHTML = '';
-      totalOrdersCounter.textContent = `Всего заказов: ${orders.length}`;
 
-      if (orders.length === 0) {
-        sheetsContainer.innerHTML = `
-          <div class="no-print bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
-            Список заказов пуст. Вставьте текст или скриншот выше, либо нажмите «+ Пустая строка».
-          </div>
-        `;
-        return;
-      }
-
-      const ROWS_PER_SHEET = 12;
-      const totalSheets = Math.ceil(orders.length / ROWS_PER_SHEET);
-
-      for (let sheetIdx = 0; sheetIdx < totalSheets; sheetIdx++) {
-        const startIdx = sheetIdx * ROWS_PER_SHEET;
-        const slice = orders.slice(startIdx, startIdx + ROWS_PER_SHEET);
-
-        // Контейнер-обертка для отображения номера листа в UI (скрывается при печати)
-        const wrapper = document.createElement('div');
-        wrapper.className = 'sheet-wrapper';
-
-        const badgeBar = document.createElement('div');
-        badgeBar.className = 'no-print flex items-center justify-between max-w-[210mm] mx-auto mb-1.5 px-1';
-        badgeBar.innerHTML = `
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Лист ${sheetIdx + 1} из ${totalSheets} (строки ${startIdx + 1}–${startIdx + slice.length})
-          </span>
-          <span class="text-xs text-slate-400">Формат A4 • 12 блоков/лист</span>
-        `;
-        wrapper.appendChild(badgeBar);
-
-        const scrollWrap = document.createElement('div');
-        scrollWrap.className = 'sheet-scroll-wrapper';
-
-        // Сам лист А4 (при печати остаются ТОЛЬКО элементы .a4-sheet)
-        const sheet = document.createElement('div');
-        sheet.className = 'a4-sheet shadow-md border border-slate-300';
-
-        const grid = document.createElement('div');
-        grid.className = 'manifest-grid';
-
-        // Рендерим ровно 12 блоков на каждый лист (на последнем листе недостающие добиваются пустыми блоками для сохранения точной высоты)
-        for (let r = 0; r < ROWS_PER_SHEET; r++) {
-          const orderIndex = startIdx + r;
-          const item = orders[orderIndex];
-          const block = document.createElement('div');
-          block.className = 'order-block group';
-
-          if (item) {
-            block.innerHTML = `
-              <div class="order-top-row">
-                <div class="cell-num">
-                  <span>${orderIndex + 1}</span>
-                  <div class="no-print absolute inset-x-0 bottom-0.5 flex justify-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                    <button type="button" data-action="up" title="Переместить выше" class="w-4 h-4 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[10px] leading-none">↑</button>
-                    <button type="button" data-action="down" title="Переместить ниже" class="w-4 h-4 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[10px] leading-none">↓</button>
-                    <button type="button" data-action="del" title="Удалить строку" class="w-4 h-4 bg-red-100 hover:bg-red-600 hover:text-white text-red-700 rounded text-[10px] leading-none">×</button>
-                  </div>
-                </div>
-                <div class="cell-recipient">
-                  <div class="recipient-name" contenteditable="true" data-field="name">${escapeHtml(item.name)}</div>
-                  <div class="recipient-phone" contenteditable="true" data-field="phone">${escapeHtml(item.phone)}</div>
-                </div>
-                <div class="cell-location">
-                  <div class="location-city" contenteditable="true" data-field="city">${escapeHtml(item.city)}</div>
-                  <div class="location-branch" contenteditable="true" data-field="branch">${escapeHtml(item.branch)}</div>
-                </div>
-              </div>
-              <div class="order-ttn-row">
-                <span class="ttn-label">ТТН:</span>
-                <div class="ttn-value" contenteditable="true" data-field="ttn" data-placeholder="Нажмите, чтобы вписать ТТН (или оставьте пустым для ручки)">${escapeHtml(item.ttn || '')}</div>
-              </div>
-            `;
-
-            // Обработчики inline-редактирования и сохранения
-            block.querySelectorAll('[contenteditable="true"]').forEach((el) => {
-              el.addEventListener('input', () => {
-                const field = el.getAttribute('data-field');
-                orders[orderIndex][field] = el.innerText.replace(/\n/g, ' ').trim();
-                saveOrders();
-              });
-              el.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  el.blur();
-                }
-              });
-            });
-
-            // Кнопки управления строкой (вверх, вниз, удалить)
-            block.querySelector('[data-action="up"]')?.addEventListener('click', () => {
-              if (orderIndex > 0) {
-                [orders[orderIndex - 1], orders[orderIndex]] = [orders[orderIndex], orders[orderIndex - 1]];
-                saveOrders();
-                renderSheets();
-              }
-            });
-            block.querySelector('[data-action="down"]')?.addEventListener('click', () => {
-              if (orderIndex < orders.length - 1) {
-                [orders[orderIndex + 1], orders[orderIndex]] = [orders[orderIndex], orders[orderIndex + 1]];
-                saveOrders();
-                renderSheets();
-              }
-            });
-            block.querySelector('[data-action="del"]')?.addEventListener('click', () => {
-              orders.splice(orderIndex, 1);
-              saveOrders();
-              renderSheets();
-            });
-          } else {
-            // Пустой резервный блок на последнем листе (сохраняет точную сетку 277mm / 12, можно вписать от руки)
-            block.innerHTML = `
-              <div class="order-top-row">
-                <div class="cell-num text-slate-300">${orderIndex + 1}</div>
-                <div class="cell-recipient"></div>
-                <div class="cell-location"></div>
-              </div>
-              <div class="order-ttn-row">
-                <span class="ttn-label">ТТН:</span>
-                <div class="ttn-value"></div>
-              </div>
-            `;
+          // Если в начале "НП Білозір'я №1 (Черкаська область) вул. Незалежності 168а"
+          const npCityMatch = part.match(/^(?:нп|нова\s*пошта)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+)\s*(№?\s*\d+.*)$/i);
+          if (npCityMatch && isCityWord(npCityMatch[1], knownCities, cityPrefixRegex)) {
+            cityParts.push(npCityMatch[1].trim());
+            branchParts.push(`НП ${npCityMatch[2].trim()}`);
+            return;
           }
 
-          grid.appendChild(block);
+          // Классификация части: Город / Область / Отделение / ФИО
+          if (regionRegex.test(part) && !branchRegex.test(part)) {
+            cityParts.push(part);
+          } else if (branchRegex.test(part)) {
+            branchParts.push(part);
+          } else if (isCityWord(part, knownCities, cityPrefixRegex)) {
+            cityParts.push(part);
+          } else if (!name && !/\d/.test(part) && part.split(/\s+/).length >= 2) {
+            name = part;
+          } else if (!/\d/.test(part) && !name) {
+            name = part;
+          } else {
+            // Если остались детали адреса/отделения
+            if (/\d/.test(part)) {
+              branchParts.push(part);
+            } else if (!cityParts.length) {
+              cityParts.push(part);
+            } else {
+              branchParts.push(part);
+            }
+          }
+        });
+
+        // Нормализация вида города и отделения
+        let city = cityParts.join(', ').replace(/\s+/g, ' ').trim();
+        let branch = branchParts.join(', ').replace(/\s+/g, ' ').trim();
+
+        // Аккуратное форматирование № отделения/почтомата
+        branch = branch
+          .replace(/\bнп\s*#?\s*(\d+)/gi, 'НП №$1')
+          .replace(/\bпоштомат\s*#?\s*(\d+)/gi, 'Поштомат №$1')
+          .replace(/\bпочтомат\s*#?\s*(\d+)/gi, 'Почтомат №$1')
+          .replace(/\bвідділення\s*#?\s*(\d+)/gi, 'Відділення №$1')
+          .replace(/\bвід\.?\s*#?\s*(\d+)/gi, 'Відділення №$1');
+
+        return {
+          name: name || 'Отримувач не вказаний',
+          phone: phone,
+          city: city,
+          branch: branch,
+          ttn: ttn
+        };
+      }
+
+      function isCityWord(text, knownCities, cityPrefixRegex) {
+        if (cityPrefixRegex.test(text)) return true;
+        const lower = text.toLowerCase().replace(/\(.*?\)/g, '').trim();
+        return knownCities.some((c) => lower === c || lower.startsWith(c + ' '));
+      }
+
+      // =========================================================================
+      // РЕНДЕРИНГ ЛИСТОВ А4 (СТРОГО ПО 12 БЛОКОВ НА ЛИСТ, БЕЗ ЗАГОЛОВКОВ)
+      // =========================================================================
+      function renderSheets() {
+        const sheetsContainer = document.getElementById('sheetsContainer');
+        const totalOrdersCounter = document.getElementById('totalOrdersCounter');
+        if (!sheetsContainer) return;
+
+        sheetsContainer.innerHTML = '';
+        const ROWS_PER_SHEET = 12;
+        const totalSheets = Math.ceil(orders.length / ROWS_PER_SHEET);
+
+        if (totalOrdersCounter) {
+          totalOrdersCounter.textContent = `Всего заказов: ${orders.length} • Листов А4: ${totalSheets}`;
         }
 
-        sheet.appendChild(grid);
-        scrollWrap.appendChild(sheet);
-        wrapper.appendChild(scrollWrap);
-        sheetsContainer.appendChild(wrapper);
-      }
-    }
+        if (orders.length === 0) {
+          sheetsContainer.innerHTML = `
+            <div class="no-print bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
+              Список заказов пуст. Вставьте текст или скриншот выше, либо нажмите «+ Пустая строка».
+            </div>
+          `;
+          return;
+        }
 
-    function setLoading(isLoading) {
-      btnParse.disabled = isLoading;
-      if (isLoading) {
-        parseIcon.classList.add('hidden');
-        parseSpinner.classList.remove('hidden');
-        parseBtnText.textContent = 'Распознаём заказы...';
-      } else {
-        parseIcon.classList.remove('hidden');
-        parseSpinner.classList.add('hidden');
-        parseBtnText.textContent = 'Распознать и добавить';
-      }
-    }
+        for (let sheetIdx = 0; sheetIdx < totalSheets; sheetIdx++) {
+          const startIdx = sheetIdx * ROWS_PER_SHEET;
+          const slice = orders.slice(startIdx, startIdx + ROWS_PER_SHEET);
 
-    // --- Рендеринг листов А4 (строго по 12 строк на лист, без заголовков и колонтитулов) ---
-    function renderSheets() {
-      sheetsContainer.innerHTML = '';
-      totalOrdersCounter.textContent = `Всего заказов: ${orders.length}`;
+          const wrapper = document.createElement('div');
+          wrapper.className = 'sheet-wrapper';
 
-      if (orders.length === 0) {
-        sheetsContainer.innerHTML = `
-          <div class="no-print bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
-            Список заказов пуст. Вставьте текст или скриншот выше, либо нажмите «+ Пустая строка».
-          </div>
-        `;
-        return;
-      }
+          const badgeBar = document.createElement('div');
+          badgeBar.className = 'no-print flex items-center justify-between max-w-[210mm] mx-auto mb-1.5 px-1';
+          badgeBar.innerHTML = `
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Лист ${sheetIdx + 1} из ${totalSheets} (строки ${startIdx + 1}–${startIdx + slice.length})
+            </span>
+            <span class="text-xs text-slate-400">Формат A4 • 12 строк на лист</span>
+          `;
+          wrapper.appendChild(badgeBar);
 
-      const ROWS_PER_SHEET = 12;
-      const totalSheets = Math.ceil(orders.length / ROWS_PER_SHEET);
+          const scrollWrap = document.createElement('div');
+          scrollWrap.className = 'sheet-scroll-wrapper';
 
-      for (let sheetIdx = 0; sheetIdx < totalSheets; sheetIdx++) {
-        const startIdx = sheetIdx * ROWS_PER_SHEET;
-        const slice = orders.slice(startIdx, startIdx + ROWS_PER_SHEET);
+          const sheet = document.createElement('div');
+          sheet.className = 'a4-sheet shadow-md border border-slate-300';
 
-        // Контейнер-обертка для отображения номера листа в UI (скрывается при печати)
-        const wrapper = document.createElement('div');
-        wrapper.className = 'sheet-wrapper';
+          const grid = document.createElement('div');
+          grid.className = 'manifest-grid';
 
-        const badgeBar = document.createElement('div');
-        badgeBar.className = 'no-print flex items-center justify-between max-w-[210mm] mx-auto mb-1.5 px-1';
-        badgeBar.innerHTML = `
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Лист ${sheetIdx + 1} из ${totalSheets} (строки ${startIdx + 1}–${startIdx + slice.length})
-          </span>
-          <span class="text-xs text-slate-400">Формат A4 • 12 строк/лист</span>
-        `;
-        wrapper.appendChild(badgeBar);
+          for (let r = 0; r < ROWS_PER_SHEET; r++) {
+            const orderIndex = startIdx + r;
+            const item = orders[orderIndex];
+            const block = document.createElement('div');
+            block.className = 'order-block group';
 
-        const scrollWrap = document.createElement('div');
-        scrollWrap.className = 'sheet-scroll-wrapper';
-
-        // Сам лист А4 (при печати остаются ТОЛЬКО элементы .a4-sheet)
-        const sheet = document.createElement('div');
-        sheet.className = 'a4-sheet shadow-md border border-slate-300';
-
-        const table = document.createElement('table');
-        table.className = 'manifest-table';
-        table.innerHTML = `
-          <thead>
-            <tr>
-              <th class="col-num">№</th>
-              <th class="col-recipient">Отримувач та телефон</th>
-              <th class="col-location">Населений пункт та відділення / адреса</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        `;
-
-        const tbody = table.querySelector('tbody');
-
-        // Рендерим ровно 12 строк на каждый лист (если на последнем листе меньше 12 заказов — добиваем пустыми строками для сохранения строгой высоты 1/12)
-        for (let r = 0; r < ROWS_PER_SHEET; r++) {
-          const orderIndex = startIdx + r;
-          const item = orders[orderIndex];
-          const tr = document.createElement('tr');
-          tr.className = 'manifest-row group relative';
-
-          if (item) {
-            tr.innerHTML = `
-              <td class="cell-num relative">
-                <span>${orderIndex + 1}</span>
-                <div class="no-print absolute inset-x-0 bottom-0.5 flex justify-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                  <button type="button" data-action="up" title="Переместить выше" class="w-4 h-4 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[10px] leading-none">↑</button>
-                  <button type="button" data-action="down" title="Переместить ниже" class="w-4 h-4 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[10px] leading-none">↓</button>
-                  <button type="button" data-action="del" title="Удалить строку" class="w-4 h-4 bg-red-100 hover:bg-red-600 hover:text-white text-red-700 rounded text-[10px] leading-none">×</button>
-                </div>
-              </td>
-              <td>
-                <div class="cell-box">
-                  <div class="info-block">
+            if (item) {
+              block.innerHTML = `
+                <div class="order-top-row">
+                  <div class="cell-num">
+                    <span>${orderIndex + 1}</span>
+                    <div class="no-print absolute inset-x-0 bottom-0.5 flex justify-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                      <button type="button" data-action="up" title="Выше" class="w-4 h-4 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[10px] leading-none">↑</button>
+                      <button type="button" data-action="down" title="Ниже" class="w-4 h-4 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[10px] leading-none">↓</button>
+                      <button type="button" data-action="del" title="Удалить" class="w-4 h-4 bg-red-100 hover:bg-red-600 hover:text-white text-red-700 rounded text-[10px] leading-none">×</button>
+                    </div>
+                  </div>
+                  <div class="cell-recipient">
                     <div class="recipient-name" contenteditable="true" data-field="name">${escapeHtml(item.name)}</div>
                     <div class="recipient-phone" contenteditable="true" data-field="phone">${escapeHtml(item.phone)}</div>
                   </div>
-                  <div class="ttn-strip">
-                    <span class="ttn-label">ТТН:</span>
-                    <span class="ttn-write-line"></span>
-                  </div>
-                </div>
-              </td>
-              <td>
-                <div class="cell-box">
-                  <div class="info-block">
+                  <div class="cell-location">
                     <div class="location-city" contenteditable="true" data-field="city">${escapeHtml(item.city)}</div>
                     <div class="location-branch" contenteditable="true" data-field="branch">${escapeHtml(item.branch)}</div>
                   </div>
-                  <div class="ttn-strip" style="border-top-color: transparent;">
-                    <span class="ttn-write-line"></span>
-                  </div>
                 </div>
-              </td>
-            `;
+                <div class="order-ttn-row">
+                  <span class="ttn-label">ТТН:</span>
+                  <div class="ttn-value" contenteditable="true" data-field="ttn" data-placeholder="Нажмите, чтобы вписать ТТН (или оставьте пустым для ручки)">${escapeHtml(item.ttn || '')}</div>
+                </div>
+              `;
 
-            // Обработчики inline-редактирования
-            tr.querySelectorAll('[contenteditable="true"]').forEach((el) => {
-              el.addEventListener('blur', () => {
-                const field = el.getAttribute('data-field');
-                orders[orderIndex][field] = el.innerText.trim();
+              block.querySelectorAll('[contenteditable="true"]').forEach((el) => {
+                el.addEventListener('input', () => {
+                  const field = el.getAttribute('data-field');
+                  orders[orderIndex][field] = el.innerText.replace(/\n/g, ' ').trim();
+                  saveOrders();
+                });
+                el.addEventListener('keydown', (e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    el.blur();
+                  }
+                });
               });
-            });
 
-            // Кнопки управления строкой (вверх, вниз, удалить)
-            tr.querySelector('[data-action="up"]')?.addEventListener('click', () => {
-              if (orderIndex > 0) {
-                [orders[orderIndex - 1], orders[orderIndex]] = [orders[orderIndex], orders[orderIndex - 1]];
+              block.querySelector('[data-action="up"]')?.addEventListener('click', () => {
+                if (orderIndex > 0) {
+                  [orders[orderIndex - 1], orders[orderIndex]] = [orders[orderIndex], orders[orderIndex - 1]];
+                  saveOrders();
+                  renderSheets();
+                }
+              });
+
+              block.querySelector('[data-action="down"]')?.addEventListener('click', () => {
+                if (orderIndex < orders.length - 1) {
+                  [orders[orderIndex + 1], orders[orderIndex]] = [orders[orderIndex], orders[orderIndex + 1]];
+                  saveOrders();
+                  renderSheets();
+                }
+              });
+
+              block.querySelector('[data-action="del"]')?.addEventListener('click', () => {
+                orders.splice(orderIndex, 1);
+                saveOrders();
                 renderSheets();
-              }
-            });
-            tr.querySelector('[data-action="down"]')?.addEventListener('click', () => {
-              if (orderIndex < orders.length - 1) {
-                [orders[orderIndex + 1], orders[orderIndex]] = [orders[orderIndex], orders[orderIndex + 1]];
-                renderSheets();
-              }
-            });
-            tr.querySelector('[data-action="del"]')?.addEventListener('click', () => {
-              orders.splice(orderIndex, 1);
-              renderSheets();
-            });
-          } else {
-            // Пустая резервная строка на последнем листе (сохраняет точную сетку 1/12 высоты страницы, можно дописать от руки)
-            tr.innerHTML = `
-              <td class="cell-num text-slate-300">${orderIndex + 1}</td>
-              <td>
-                <div class="cell-box">
-                  <div class="info-block"></div>
-                  <div class="ttn-strip">
-                    <span class="ttn-label">ТТН:</span>
-                    <span class="ttn-write-line"></span>
-                  </div>
+              });
+            } else {
+              // Пустой блок для сохранения точной сетки 12 строк на лист А4
+              block.innerHTML = `
+                <div class="order-top-row">
+                  <div class="cell-num text-slate-300">${orderIndex + 1}</div>
+                  <div class="cell-recipient"></div>
+                  <div class="cell-location"></div>
                 </div>
-              </td>
-              <td>
-                <div class="cell-box">
-                  <div class="info-block"></div>
-                  <div class="ttn-strip" style="border-top-color: transparent;">
-                    <span class="ttn-write-line"></span>
-                  </div>
+                <div class="order-ttn-row">
+                  <span class="ttn-label">ТТН:</span>
+                  <div class="ttn-value"></div>
                 </div>
-              </td>
-            `;
+              `;
+            }
+
+            grid.appendChild(block);
           }
 
-          tbody.appendChild(tr);
+          sheet.appendChild(grid);
+          scrollWrap.appendChild(sheet);
+          wrapper.appendChild(scrollWrap);
+          sheetsContainer.appendChild(wrapper);
         }
-
-        sheet.appendChild(table);
-        scrollWrap.appendChild(sheet);
-        wrapper.appendChild(scrollWrap);
-        sheetsContainer.appendChild(wrapper);
       }
-    }
 
-    function setLoading(isLoading) {
-      btnParse.disabled = isLoading;
-      if (isLoading) {
-        parseIcon.classList.add('hidden');
-        parseSpinner.classList.remove('hidden');
-        parseBtnText.textContent = 'Распознаём заказы...';
-      } else {
-        parseIcon.classList.remove('hidden');
-        parseSpinner.classList.add('hidden');
-        parseBtnText.textContent = 'Распознать и сформировать листы';
+      function saveOrders() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+        } catch (e) {
+          console.warn('Ошибка сохранения в localStorage:', e);
+        }
       }
-    }
 
-    function setStatus(msg, type) {
-      statusMessage.textContent = msg;
-      statusMessage.className = 'text-xs font-medium ';
-      if (type === 'error') statusMessage.className += 'text-red-600';
-      else if (type === 'success') statusMessage.className += 'text-emerald-700';
-      else statusMessage.className += 'text-slate-600';
-    }
+      function setButtonsDisabled(disabled) {
+        const b1 = document.getElementById('btnParseAppend');
+        const b2 = document.getElementById('btnParseReplace');
+        if (b1) b1.disabled = disabled;
+        if (b2) b2.disabled = disabled;
+      }
 
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
+      function setStatus(msg, type) {
+        const el = document.getElementById('statusMessage');
+        if (!el) return;
+        el.textContent = msg;
+        el.className = 'text-xs font-medium ';
+        if (type === 'error') el.className += 'text-red-600';
+        else if (type === 'success') el.className += 'text-emerald-700';
+        else el.className += 'text-slate-600';
+      }
+
+      function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+    })();
   </script>
 </body>
 </html>
